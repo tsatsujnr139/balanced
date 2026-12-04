@@ -2,6 +2,38 @@ import { requireOptionalNativeModule } from "expo";
 
 import type { CaptureImage } from "./capture-context";
 
+interface SharingModule {
+  getSharedPayloads: () => unknown[];
+}
+
+/** How many capture screens are mounted and taking shares. */
+let openCaptureScreens = 0;
+
+/** Marks a capture screen as open; returns a function that marks it closed. */
+export const markCaptureOpen = (): (() => void) => {
+  openCaptureScreens += 1;
+  return () => {
+    openCaptureScreens -= 1;
+  };
+};
+
+/**
+ * Whether something shared from the share sheet is waiting and no capture
+ * screen is open to take it, e.g. because the app lock screen was showing
+ * when the share opened the app and the link to the capture screen was lost.
+ */
+export const hasUntakenShare = (): boolean => {
+  if (openCaptureScreens > 0) {
+    return false;
+  }
+  try {
+    const sharing = requireOptionalNativeModule<SharingModule>("ExpoSharing");
+    return (sharing?.getSharedPayloads().length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+};
+
 export interface IncomingShare {
   images: CaptureImage[];
   text: string;

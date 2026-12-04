@@ -32,7 +32,10 @@ import {
   applyCaptureForm,
   captureDraftToCreateArgs,
 } from "@/features/capture/capture-editor";
-import { takeIncomingShare } from "@/features/capture/incoming-share";
+import {
+  markCaptureOpen,
+  takeIncomingShare,
+} from "@/features/capture/incoming-share";
 import { isOutOfWalletAccountId } from "@/features/finance/out-of-wallet";
 import type { TransactionDraftPrefill } from "@/features/finance/transaction-draft-prefill";
 import { useFinance } from "@/features/finance/use-finance";
@@ -91,6 +94,7 @@ export default function CaptureLayout() {
   // Screenshots shared from the share sheet land here, whether the capture
   // screen is just opening or was already open in the background.
   useEffect(() => {
+    const markClosed = markCaptureOpen();
     let isTaking = false;
     const takeShare = async () => {
       if (isTaking) {
@@ -128,7 +132,10 @@ export default function CaptureLayout() {
         void takeShare();
       }
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      markClosed();
+    };
   }, []);
 
   const externalRefs = useMemo(
