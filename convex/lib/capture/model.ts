@@ -60,6 +60,62 @@ const refPrefix = (institution: string | undefined): string =>
   INSTITUTION_REF_PREFIXES.find(([pattern]) =>
     pattern.test(institution ?? "")
   )?.[1] ?? "txn";
+
+/** Institutions the app can match to an account kind. */
+const KNOWN_INSTITUTIONS = [
+  ...INSTITUTION_REF_PREFIXES.map(([pattern]) => pattern),
+  /\bfnb\b|\bfirst\s*national\b|\bfirnatbank\b/i,
+  /^\s*cash\s*$/i,
+];
+
+/**
+ * Signs of who sent a notification: wording only the sender uses, or the
+ * Messages thread's sender ID ("MobileMoney", "GhanaPay", "FirNatBank").
+ * Case matters for GhanaPay so a MoMo top-up "to GHANAPAY PUSH" isn't one.
+ */
+const SENDER_MARKERS: [RegExp, string][] = [
+  [
+    /\bMobileMoney\b|\bmtnmymomo\b|\bMoMo App\b|\bon MTN Mobile Money\b/i,
+    "MTN MoMo",
+  ],
+  [/\bGhanaPay\b/, "GhanaPay"],
+  [/\bFirNatBank\b|\bFirst National Bank\b/i, "First National Bank"],
+];
+
+const sendersIn = (text: string): string[] =>
+  SENDER_MARKERS.filter(([pattern]) => pattern.test(text)).map(
+    ([, sender]) => sender
+  );
+
+/**
+ * Who sent a notification, judged from the message itself, else from the
+ * whole screenshot (e.g. its thread header) when that points to one sender.
+ */
+export const notificationSender = (
+  sourceText: string,
+  contextText: string
+): string | undefined => {
+  const own = sendersIn(sourceText);
+  if (own.length === 1) {
+    return own[0];
+  }
+  const thread = sendersIn(contextText);
+  return thread.length === 1 ? thread[0] : undefined;
+};
+
+/**
+ * Models often name the counterparty or payment service ("EXPRESSPAY") as the
+ * institution. When that isn't an account the app knows, the sender the text
+ * points to wins, so the transaction is matched to the right account.
+ */
+const resolveInstitution = (
+  institution: string | undefined,
+  sourceText: string,
+  contextText: string
+): string | undefined =>
+  institution && KNOWN_INSTITUTIONS.some((pattern) => pattern.test(institution))
+    ? institution
+    : (notificationSender(sourceText, contextText) ?? institution);
 const MAX_MONTH = 12;
 const MAX_DAY = 31;
 const MAX_HOUR = 23;
@@ -153,7 +209,9 @@ const modelExternalRef = (transaction: {
  */
 export const normalizeModelTransactions = (
   items: ModelExtractedTransaction[],
-  sourceText: string
+  sourceText: string,
+  /** The whole capture (e.g. a screenshot's text), to tell who sent it. */
+  contextText: string = sourceText
 ): ParsedCaptureTransaction[] => {
   const printed = amountsInText(sourceText);
   const seenRefs = new Set<string>();
@@ -167,7 +225,12 @@ export const normalizeModelTransactions = (
     }
 
     const occurredAt = parseModelDateTime(item.occurredAt);
-    const institution = clean(item.institution);
+    const itemSourceText = clean(item.sourceText) ?? "";
+    const institution = resolveInstitution(
+      clean(item.institution),
+      itemSourceText,
+      contextText
+    );
     const reference = clean(item.reference);
     const counterpartyName = clean(item.counterparty);
     const transactionId = clean(item.transactionId)?.replace(WHITESPACE, "");
@@ -213,7 +276,7 @@ export const normalizeModelTransactions = (
       occurredAtSource: occurredAt ? "message" : undefined,
       provider: "other",
       reference,
-      sourceText: clean(item.sourceText) ?? "",
+      sourceText: itemSourceText,
       transactionId,
     });
   }

@@ -126,10 +126,15 @@ const GHANAPAY_TRANSFER = new RegExp(
 // MTN MoMo: "Payment received for GHS 10000.00 from JANE DOE (233200000000)
 // Current Balance: GHS 10125.64 . Available Balance: GHS 10125.64.
 // Reference: 1. Transaction ID: 93949862585. Fee charged: GHS0.00."
-// and "Payment made for GHS 138.00 to JOHN DOE Current Balance: ...
-// Fee charged: GHS1.03 Tax charged: 0."
+// "Payment made for GHS 138.00 to JOHN DOE Current Balance: ...
+// Fee charged: GHS1.03 Tax charged: 0.", "... TRANSACTION FEE: 0.00",
+// "Payment for GHS300.00 to MyOwn Pensions.Current Balance: GHS 3117.91.
+// Transaction Id: 95241847751. Fee charged: GHS0.00,Tax Charged 0." and
+// "Cash In received for GHS 8000.00 from JANE DOE. Current Balance GHS
+// 8417.91 Available Balance GHS 8417.91. Transaction ID: 95136195310. Fee
+// charged: GHS 0."
 const MOMO_PAYMENT = new RegExp(
-  String.raw`Payment (received|made) for ${GHS}${AMOUNT} (?:from|to) (.+?)(?: ?\(?(\d{6,})\))? Current Balance: ${GHS}${AMOUNT} ?\. Available Balance: ${GHS}${AMOUNT} ?\. Reference: ?(.*?)\. Transaction ID: ?(\d+)\. Fee charged: ${GHS}${AMOUNT}(?:\.? Tax charged: ?(?:${GHS})?${AMOUNT})?`,
+  String.raw`(Payment received|Payment made|Payment|Cash In received) for ${GHS}${AMOUNT} (?:from|to) (.+?)(?: ?\(?(\d{6,})\))? ?\.? ?Current Balance:? ${GHS}${AMOUNT} ?\.?(?: ?Available Balance:? ${GHS}${AMOUNT} ?\.)?(?: ?Reference: ?(.*?)\.)? ?Transaction ID: ?(\d+) ?\.? ?(?:Fee charged|Transaction fee): ?(?:${GHS})?${AMOUNT}(?: ?[.,]? ?Tax charged:? ?(?:${GHS})?${AMOUNT})?`,
   "gi"
 );
 
@@ -187,6 +192,7 @@ const MONEY_FIGURE = /\d(?:[\d,]*\.\d{2,})\b/;
 const NUMBER = /\d{2,}/;
 const FINANCIAL_WORD =
   /\b(?:amount|balance|paid|payment|sent|received|transfer(?:red)?|withdrawal|deposit|debit(?:ed)?|credit(?:ed)?|total|fees?|order|purchase|sold|bought|refund)\b/i;
+const TRANSACTION_ID = /\btransaction id:? ?(?<id>\d{6,})/gi;
 const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 const HAS_LETTER = /\p{L}/u;
 const NON_DIGIT = /\D/g;
@@ -209,11 +215,21 @@ export const parseAmountToMinorUnits = (value: string): number => {
   return nextDigit >= HALF_UP_DIGIT ? cents + 1 : cents;
 };
 
+// Text recognition reads a zero next to "GHS" or "Tax charged" as the letter
+// O: "GHSO.00", "GHS O.", "Tax Charged O.Download".
+const OCR_ZERO_AFTER_GHS = /\b(?<prefix>GHS ?)O(?=[.,]?\d|[.,]?(?:\s|$)|,)/g;
+const OCR_ZERO_TAX = /\b(?<prefix>Tax (?:charged|was):? ?)O\b/gi;
+
+// Positional, not named, for consistent behaviour on Hermes.
+const zeroAfter = (_: string, prefix: string): string => `${prefix}0`;
+
 const normalizeText = (text: string): string =>
   text
     .replaceAll(" ", " ")
     .replaceAll("’", "'")
     .replace(WHITESPACE, " ")
+    .replace(OCR_ZERO_AFTER_GHS, zeroAfter)
+    .replace(OCR_ZERO_TAX, zeroAfter)
     .trim();
 
 const meaningfulReference = (value: string | undefined): string | undefined => {
@@ -366,14 +382,17 @@ const parseMomoPayment = (text: string): Match[] =>
       amount,
       party,
       partyAccount,
-      ,
+      currentBalance,
       availableBalance,
       reference,
       transactionId,
       fee,
     ] = match;
-    const direction: CaptureDirection =
-      kind?.toLocaleLowerCase() === "received" ? "credit" : "debit";
+    const direction: CaptureDirection = kind
+      ?.toLocaleLowerCase()
+      .endsWith("received")
+      ? "credit"
+      : "debit";
     const ref = meaningfulReference(reference);
     const counterpartyName = titleCase(party?.trim() ?? "");
     return {
@@ -381,7 +400,9 @@ const parseMomoPayment = (text: string): Match[] =>
       start: match.index,
       transaction: {
         amount: parseAmountToMinorUnits(amount ?? "0"),
-        balanceAfter: parseAmountToMinorUnits(availableBalance ?? "0"),
+        balanceAfter: parseAmountToMinorUnits(
+          availableBalance ?? currentBalance ?? "0"
+        ),
         counterpartyAccount: partyAccount,
         counterpartyName,
         currency: "GHS",
@@ -847,10 +868,25 @@ const looksFinancial = (
   );
 };
 
+/**
+ * Whether every transaction ID in a segment belongs to a message already
+ * read, e.g. My Own Pension confirming a MoMo payment under the same ID.
+ */
+const repeatsReadTransaction = (
+  segment: string,
+  readIds: Set<string>
+): boolean => {
+  const ids = [...segment.matchAll(TRANSACTION_ID)].map(([, id]) => id);
+  return (
+    ids.length > 0 && ids.every((id) => id !== undefined && readIds.has(id))
+  );
+};
+
 const findUnparsedSegments = (
   text: string,
   spans: { end: number; start: number }[],
-  relevance: CaptureRelevance
+  relevance: CaptureRelevance,
+  readIds: Set<string>
 ): string[] => {
   const segments: string[] = [];
   let cursor = 0;
@@ -863,6 +899,7 @@ const findUnparsedSegments = (
     segments
       .map((segment) => segment.trim())
       .filter((segment) => looksFinancial(segment, relevance))
+      .filter((segment) => !repeatsReadTransaction(segment, readIds))
       // A Bybit order without its order number was cut off by the screenshot
       // edge, and a cancelled one moved no money. Anything else is a complete
       // order the patterns didn't read, so the models should try it.
@@ -919,7 +956,12 @@ export const parseCaptureText = (
         ...matches,
         ...timestamps.map(({ end, index }) => ({ end, start: index })),
       ],
-      options.relevance ?? {}
+      options.relevance ?? {},
+      new Set(
+        transactions.flatMap(({ transactionId }) =>
+          transactionId ? [transactionId] : []
+        )
+      )
     ),
   };
 };

@@ -138,3 +138,60 @@ describe("cross-source refs", () => {
     expect(transaction?.currency).toBe("USDT");
   });
 });
+
+describe("notification sender", () => {
+  const THREAD = `MobileMoney ›
+Payment received for GHS 21.00 from John Doe Reference: EXPRESSPAY.`;
+
+  test("uses the thread's sender when the model names a payment service", () => {
+    const [transaction] = normalizeModelTransactions(
+      [
+        {
+          amount: "21.00",
+          direction: "credit",
+          institution: "EXPRESSPAY",
+          sourceText: "Payment received for GHS 21.00 from John Doe",
+          transactionId: "91000000005",
+        },
+      ],
+      "Payment received for GHS 21.00 from John Doe Reference: EXPRESSPAY.",
+      THREAD
+    );
+
+    expect(transaction).toMatchObject({
+      externalRef: "mtn_momo:91000000005",
+      institution: "MTN MoMo",
+    });
+  });
+
+  test("keeps an institution the app knows", () => {
+    const [transaction] = normalizeModelTransactions(
+      [{ amount: "21.00", direction: "debit", institution: "Cash" }],
+      "Lunch 21.00",
+      THREAD
+    );
+
+    expect(transaction?.institution).toBe("Cash");
+  });
+
+  test("does not take a MoMo top-up to GhanaPay as a GhanaPay message", () => {
+    const text =
+      "Your payment of GHS 45.00 to GHANAPAY PUSH has been completed. Download the MoMo App";
+    const [transaction] = normalizeModelTransactions(
+      [{ amount: "45.00", direction: "debit", sourceText: text }],
+      text
+    );
+
+    expect(transaction?.institution).toBe("MTN MoMo");
+  });
+
+  test("leaves the institution alone when the senders disagree", () => {
+    const text = "GhanaPay MobileMoney paid GHS 45.00";
+    const [transaction] = normalizeModelTransactions(
+      [{ amount: "45.00", direction: "debit", institution: "Zeepay" }],
+      text
+    );
+
+    expect(transaction?.institution).toBe("Zeepay");
+  });
+});

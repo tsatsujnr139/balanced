@@ -92,7 +92,8 @@ const describeError = (error: unknown): string => {
 };
 
 const extractOnDevice = async (
-  text: string
+  text: string,
+  context: string
 ): Promise<{ issue?: string; transactions?: ParsedCaptureTransaction[] }> => {
   const { onDeviceModel } = getCaptureCapabilities();
   if (onDeviceModel !== "available") {
@@ -100,7 +101,9 @@ const extractOnDevice = async (
   }
   try {
     const extracted = await extractTransactionsOnDevice(text);
-    return { transactions: normalizeModelTransactions(extracted, text) };
+    return {
+      transactions: normalizeModelTransactions(extracted, text, context),
+    };
   } catch (error) {
     return { issue: `on-device model: ${describeError(error)}` };
   }
@@ -108,6 +111,7 @@ const extractOnDevice = async (
 
 const extractInCloud = async (
   text: string,
+  context: string,
   cloud: CloudExtractor | undefined
 ): Promise<{ issue?: string; transactions?: ParsedCaptureTransaction[] }> => {
   if (!cloud) {
@@ -116,7 +120,9 @@ const extractInCloud = async (
   try {
     // Account numbers and emails never leave the phone.
     const extracted = await cloud(redactSensitive(text));
-    return { transactions: normalizeModelTransactions(extracted, text) };
+    return {
+      transactions: normalizeModelTransactions(extracted, text, context),
+    };
   } catch (error) {
     return { issue: `cloud model: ${describeError(error)}` };
   }
@@ -141,17 +147,33 @@ export const parseCapture = async (
   const reads = await Promise.all(inputs.map(readInput));
   const transactions: CapturedTransaction[] = [];
   const seenRefs = new Set<string>();
-  const leftovers: { imageUri?: string; isTyped: boolean; text: string }[] = [];
+  const seenIds = new Set<string>();
+  const leftovers: {
+    /** Everything read from the same input, to tell who sent the messages. */
+    context: string;
+    imageUri?: string;
+    isTyped: boolean;
+    text: string;
+  }[] = [];
 
   const add = (
     transaction: ParsedCaptureTransaction,
     reader: CaptureReader,
     sourceImageUri?: string
   ) => {
-    if (seenRefs.has(transaction.externalRef)) {
+    // A model may re-read a confirmation of a payment already read (same
+    // transaction ID, different sender), which is not a second payment.
+    const repeatsId =
+      reader !== "pattern" &&
+      transaction.transactionId !== undefined &&
+      seenIds.has(transaction.transactionId);
+    if (seenRefs.has(transaction.externalRef) || repeatsId) {
       return;
     }
     seenRefs.add(transaction.externalRef);
+    if (transaction.transactionId) {
+      seenIds.add(transaction.transactionId);
+    }
     transactions.push({ reader, sourceImageUri, transaction });
   };
 
@@ -169,6 +191,7 @@ export const parseCapture = async (
         : typedNote(read, parsed.transactions.length);
     if (unparsed.length > 0) {
       leftovers.push({
+        context: read.text,
         imageUri: read.imageUri,
         isTyped: read.isTyped,
         text: unparsed.join("\n\n"),
@@ -183,13 +206,17 @@ export const parseCapture = async (
     // user asks), so cut-off screenshot fragments aren't sent off the phone by default.
     const onDevice = options.forceCloud
       ? { issue: "skipped" }
-      : await extractOnDevice(leftover.text);
+      : await extractOnDevice(leftover.text, leftover.context);
     let found = onDevice.transactions;
     let reader: CaptureReader = "on-device";
     // Something the user typed on purpose gets a second opinion when the
     // on-device model finds nothing in it.
     if (!found || (leftover.isTyped && found.length === 0)) {
-      const cloud = await extractInCloud(leftover.text, options.cloud);
+      const cloud = await extractInCloud(
+        leftover.text,
+        leftover.context,
+        options.cloud
+      );
       reader = "cloud";
       found = cloud.transactions;
       if (!found) {

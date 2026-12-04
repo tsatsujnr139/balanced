@@ -385,3 +385,126 @@ describe("unknown formats", () => {
     expect(unparsedSegments).toEqual([]);
   });
 });
+
+// A MobileMoney thread as text recognition reads it: zeros read as "O"
+// ("GHSO.00", "Tax Charged O."), a "TRANSACTION FEE" line, the shorter
+// "Payment for ... .Current Balance" format, and a pension confirmation that
+// repeats a MoMo payment's transaction ID.
+const MOMO_THREAD = `13:56 •
+MobileMoney ›
+Cash In received for GHS 8000.00 from
+ACME VENTURES. Current Balance
+GHS 8417.91 Available Balance GHS
+8417.91. Transaction ID: 91000000001.
+Fee charged: GHS O. Cash in (Deposit) is
+a free transaction on MTN Mobile Money.
+Please do not pay any fees for it.
+Yesterday 08:36
+Payment for GHS5000.00 to ACME
+EQUITIES TRUST ACCOUNT 3 .Current
+Balance: GHS 3417.91. Transaction Id:
+91000000002. Fee charged:
+GHSO.00, Tax Charged O.Download the
+MoMo App for a Faster & Easier
+Experience. Click here: https://.
+example.com/momo
+Yesterday 15:17
+Payment for GHS300.00 to MyOwn
+Pensions.Current Balance: GHS 3117.91.
+Transaction Id: 91000000003. Fee
+charged: GHSO.00,Tax Charged
+O.Download the MoMo App for a Faster &
+Easier Experience. Click here: https://.
+example.com/momo
+Yesterday 17:09
+Dear Customer,your payment of GHS
+300.00 has been credited to your My
+Own Pension accounts.Your current
+contribution is Pensions:GHS
+27911.28, Investment:GHS 19457.22
+Transaction ID: 91000000003
+Date: 2026-11-18 .
+Yesterday 20:06
+Payment made for GHS 57.00 to JANE
+DOE Current Balance: GHS 3060.91 .
+Available Balance: GHS 3060.91.
+Reference: Lunch.
+Transaction ID: 91000000004. Fee
+charged: GHSO.00 Tax charged: 0.
+Download the MoMo App for a Faster &
+Easier Experience. Click here: https:/.
+example.com/momo
+Today 13:30
+Payment received for GHS 21.00 from
+John Doe Current Balance: GHS
+2081.91. Available Balance: GHS
+2081.91. Reference: John Doe
+,02xxxxxx01, EXPRESSPAY from
+EXPRESSPAY. Transaction ID:
+91000000005. TRANSACTION FEE: 0.00
+Text Message • SMS`;
+
+describe("MTN MoMo thread", () => {
+  test("reads every complete MoMo message as MoMo", () => {
+    const { transactions } = parse(MOMO_THREAD);
+
+    expect(
+      transactions.map(({ amount, balanceAfter, direction, externalRef }) => ({
+        amount,
+        balanceAfter,
+        direction,
+        externalRef,
+      }))
+    ).toEqual([
+      {
+        amount: 800_000,
+        balanceAfter: 841_791,
+        direction: "credit",
+        externalRef: "mtn_momo:91000000001",
+      },
+      {
+        amount: 500_000,
+        balanceAfter: 341_791,
+        direction: "debit",
+        externalRef: "mtn_momo:91000000002",
+      },
+      {
+        amount: 30_000,
+        balanceAfter: 311_791,
+        direction: "debit",
+        externalRef: "mtn_momo:91000000003",
+      },
+      {
+        amount: 5700,
+        balanceAfter: 306_091,
+        direction: "debit",
+        externalRef: "mtn_momo:91000000004",
+      },
+      {
+        amount: 2100,
+        balanceAfter: 208_191,
+        direction: "credit",
+        externalRef: "mtn_momo:91000000005",
+      },
+    ]);
+    expect(transactions.every((item) => item.provider === "mtn_momo")).toBe(
+      true
+    );
+  });
+
+  test("names the payee of the shorter payment format", () => {
+    const { transactions } = parse(MOMO_THREAD);
+
+    expect(transactions[1]?.counterpartyName).toBe(
+      "Acme Equities Trust Account 3"
+    );
+    expect(transactions[2]?.counterpartyName).toBe("Myown Pensions");
+    expect(transactions[2]?.fee).toBe(0);
+  });
+
+  test("leaves a confirmation of a payment already read away from the models", () => {
+    const { unparsedSegments } = parse(MOMO_THREAD);
+
+    expect(unparsedSegments).toEqual([]);
+  });
+});
