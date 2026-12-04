@@ -630,6 +630,87 @@ const parseBybitP2pOrders = (text: string): Match[] => {
   return matches;
 };
 
+// First National Bank app transaction details: "-GH₵329.17 Thursday, 3
+// December 2026 Outgoing Instructed Amount GHS 329.17 Description VISA ISSUER
+// SHOP NAME RD/GREATER ACCRA 000288... Running Balance GHS 2,915.35". The
+// headline amount is part of the match so the models never read it again.
+const FNB_APP_DETAILS = new RegExp(
+  String.raw`(?:[-–—]? ?(?:GH\S{1,2}|[₵$]) ?${AMOUNT_BODY} )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}) (Outgoing|Incoming) Instructed Amount ([A-Z]{3}) ?${AMOUNT} Description (.+?) Running Balance ([A-Z]{3}) ?${AMOUNT}`,
+  "gi"
+);
+// Card payments start "VISA ISSUER"; the merchant runs to "/" or a number.
+const FNB_CARD_LABEL = /^(?:VISA|MASTERCARD|MASTER CARD)(?: ISSUER)? /i;
+const FNB_PAYEE_END = /\/|\d{4,}/;
+
+const fnbAppPayee = (description: string): string | undefined => {
+  const payee = description
+    .replace(FNB_CARD_LABEL, "")
+    .split(FNB_PAYEE_END)[0]
+    ?.trim();
+  return payee ? titleCase(payee) : undefined;
+};
+
+const parseFnbAppDetails = (text: string): Match[] =>
+  [...text.matchAll(FNB_APP_DETAILS)].flatMap((match) => {
+    const [
+      full,
+      day,
+      month,
+      year,
+      kind,
+      currency,
+      amount,
+      description,
+      balanceCurrency,
+      balance,
+    ] = match;
+    // A payment in another currency doesn't say what left the account.
+    if (!currency || currency !== balanceCurrency) {
+      return [];
+    }
+    const direction: CaptureDirection =
+      kind?.toLocaleLowerCase() === "incoming" ? "credit" : "debit";
+    // The screen shows only the day.
+    const occurredAt: CaptureDateTime = {
+      day: Number(day),
+      hour: 0,
+      minute: 0,
+      month: monthIndex(month ?? "") + 1,
+      second: 0,
+      year: Number(year),
+    };
+    const amountMinor = parseAmountToMinorUnits(amount ?? "0");
+    const balanceMinor = parseAmountToMinorUnits(balance ?? "0");
+    const payee = fnbAppPayee(description?.trim() ?? "");
+    return [
+      {
+        end: match.index + full.length,
+        start: match.index,
+        transaction: {
+          amount: amountMinor,
+          balanceAfter: balanceMinor,
+          counterpartyName: payee,
+          currency,
+          description:
+            payee ?? (direction === "credit" ? "FNB received" : "FNB payment"),
+          direction,
+          externalRef: [
+            "fnb",
+            "app",
+            direction,
+            amountMinor,
+            balanceMinor,
+            formatDateTimeKey(occurredAt).slice(0, "YYYY-MM-DD".length),
+          ].join(":"),
+          fee: 0,
+          occurredAt,
+          occurredAtSource: "message",
+          provider: "fnb",
+        },
+      },
+    ];
+  });
+
 // MTN MoMo app "Transaction details": "Date and time 17 Nov 2026 | 09:06
 // Beneficiary JOHN DOE Transaction ID 94007436004 Status SUCCESSFUL To
 // 233200000000 Transaction type MoMo User Reference Water piping work Amount
@@ -817,6 +898,7 @@ const PARSERS = [
   parseMomoPayment,
   parseMomoPaymentCompleted,
   parseFnbPayment,
+  parseFnbAppDetails,
   parseBybitP2pOrders,
   parseMomoAppDetails,
   parseWiseDetails,

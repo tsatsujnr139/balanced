@@ -508,3 +508,57 @@ describe("MTN MoMo thread", () => {
     expect(unparsedSegments).toEqual([]);
   });
 });
+
+const FNB_APP_CARD_PAYMENT = `14:12
+VISA ISSUER
+-GH₵329.17
+Thursday, 3 December 2026
+Outgoing
+Instructed Amount
+GHS 329.17
+Description
+VISA ISSUER
+ACME STORES RING RD/GREATER ACCRA
+000111GREATER ACCRA 00220261203VIS
+VISAACME STORES R 000000000111
+Running Balance
+GHS 2,915.35`;
+
+describe("First National Bank app", () => {
+  test("reads a card payment from the transaction details", () => {
+    const { transactions, unparsedSegments } = parse(FNB_APP_CARD_PAYMENT);
+
+    expect(transactions).toHaveLength(1);
+    expect(transactions[0]).toMatchObject({
+      amount: 32_917,
+      balanceAfter: 291_535,
+      counterpartyName: "Acme Stores Ring Rd",
+      currency: "GHS",
+      direction: "debit",
+      externalRef: "fnb:app:debit:32917:291535:2026-12-03",
+      occurredAt: { day: 3, month: 12, year: 2026 },
+      provider: "fnb",
+    });
+    // The headline amount belongs to the same payment.
+    expect(unparsedSegments).toEqual([]);
+  });
+
+  test("reads incoming money as a credit", () => {
+    const [transaction] = parse(
+      FNB_APP_CARD_PAYMENT.replace("Outgoing", "Incoming").replace(
+        "-GH₵",
+        "GH₵"
+      )
+    ).transactions;
+
+    expect(transaction?.direction).toBe("credit");
+  });
+
+  test("leaves a payment in another currency to the models", () => {
+    const { transactions } = parse(
+      FNB_APP_CARD_PAYMENT.replace("GHS 329.17", "USD 25.00")
+    );
+
+    expect(transactions).toEqual([]);
+  });
+});
