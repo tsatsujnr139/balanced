@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.balancedcapture'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.balancedcapture'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Bundled model, so screenshots can be read before anything is downloaded.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
+  // Gemini Nano. Newer betas need a newer Kotlin than the app builds with.
+  implementation 'com.google.mlkit:genai-prompt:1.0.0'
+}

@@ -1,6 +1,9 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["BalancedCaptureModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.balancedcapture.BalancedCaptureModule"]
   }
 }

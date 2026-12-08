@@ -10,10 +10,11 @@ import { resolveTransfers } from "@/convex/lib/capture/transfers";
 import type { CapturedTransfer } from "@/convex/lib/capture/transfers";
 
 import {
-  extractTransactionsOnDevice,
   getCaptureCapabilities,
+  getOnDeviceModelStatus,
   recognizeImageText,
 } from "../../../modules/balanced-capture";
+import { extractWithOnDeviceModel } from "./on-device-model";
 
 export type CaptureInput =
   | { capturedAt?: number; kind: "image"; uri: string }
@@ -58,7 +59,11 @@ const readInput = async (input: CaptureInput): Promise<ReadInput> => {
     return { isTyped: true, referenceDate: new Date(), text: input.text };
   }
   if (!getCaptureCapabilities().textRecognition) {
-    throw new Error("Reading screenshots needs iOS 18 or later.");
+    throw new Error(
+      process.env.EXPO_OS === "android"
+        ? "Update the app to read screenshots."
+        : "Reading screenshots needs iOS 18 or later."
+    );
   }
   const recognized = await recognizeImageText(input.uri);
   return {
@@ -95,12 +100,12 @@ const extractOnDevice = async (
   text: string,
   context: string
 ): Promise<{ issue?: string; transactions?: ParsedCaptureTransaction[] }> => {
-  const { onDeviceModel } = getCaptureCapabilities();
-  if (onDeviceModel !== "available") {
-    return { issue: `on-device model: ${onDeviceModel}` };
-  }
   try {
-    const extracted = await extractTransactionsOnDevice(text);
+    const status = await getOnDeviceModelStatus();
+    if (status !== "available") {
+      return { issue: `on-device model: ${status}` };
+    }
+    const extracted = await extractWithOnDeviceModel(text);
     return {
       transactions: normalizeModelTransactions(extracted, text, context),
     };

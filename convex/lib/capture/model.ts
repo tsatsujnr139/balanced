@@ -1,6 +1,7 @@
 /**
- * Validation of transactions extracted by an AI model (on-device Apple
- * Foundation Models or the OpenCode fallback). Shared by the app and Convex.
+ * Prompting and validation for transactions extracted by an AI model (Apple
+ * Foundation Models, Gemini Nano, or the OpenCode fallback). Shared by the app
+ * and Convex.
  *
  * Models can misread or invent numbers, so every amount must appear in the
  * source text and anything unverifiable is dropped rather than guessed.
@@ -33,6 +34,85 @@ export interface ModelExtractedTransaction {
   toAmount?: string;
   toCurrency?: string;
 }
+
+/** Instructions for a model reading notifications, shared by cloud and Android. */
+export const EXTRACTION_PROMPT = `You read bank and mobile money notifications (SMS text, or text recognised from a screenshot) for a personal finance app in Ghana.
+Extract every complete transaction notification. Copy numbers exactly as printed and never invent values: use null when the message does not state a field.
+Skip promotional messages, Messages-app timestamps, and messages cut off at the start or end.
+direction is "debit" when money left the account holder's account and "credit" when it arrived.
+Amounts, fees, and balances are digits with an optional decimal point (e.g. 1071.75), without currency. currency is the code the amount is in (GHS, USD, USDT, …); use GHS for cedis.
+occurredAt is the date and time printed inside the message as "YYYY-MM-DD HH:MM".
+For a currency exchange, toAmount and toCurrency are the received amount and currency printed in the notification; otherwise use null.
+summary is a short description of what the payment was for.
+balanceAfter is the account balance printed after the transaction. counterparty is the other party's name, phone number, or network. institution is who sent the notification (e.g. MTN MoMo, Telecel Cash, a bank). sourceText is the notification copied verbatim.
+The user may instead type or dictate a quick note such as "Boiled groundnut 20 cash" or "Uber 45 momo". Read it as one transaction: the number is the amount in GHS unless another currency is named, direction is "debit" unless the note says money came in, summary is what it was for, institution is the account named (e.g. "Cash", "MoMo", "GhanaPay") or null, and sourceText is the whole note.`;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const STRING_FIELDS = [
+  "balanceAfter",
+  "counterparty",
+  "currency",
+  "fee",
+  "institution",
+  "occurredAt",
+  "reference",
+  "sourceText",
+  "summary",
+  "transactionId",
+  "toAmount",
+  "toCurrency",
+] as const;
+
+/** Keeps only well-typed fields; anything else the model returned is dropped. */
+export const readModelTransactions = (
+  payload: unknown
+): ModelExtractedTransaction[] => {
+  if (!(isRecord(payload) && Array.isArray(payload.transactions))) {
+    throw new Error("Response is missing a transactions array");
+  }
+  const transactions: ModelExtractedTransaction[] = [];
+  for (const item of payload.transactions) {
+    if (
+      !isRecord(item) ||
+      typeof item.amount !== "string" ||
+      typeof item.direction !== "string"
+    ) {
+      continue;
+    }
+    const transaction: ModelExtractedTransaction = {
+      amount: item.amount,
+      direction: item.direction,
+    };
+    for (const field of STRING_FIELDS) {
+      const value = item[field];
+      if (typeof value === "string" && value.trim()) {
+        transaction[field] = value.trim();
+      }
+    }
+    transactions.push(transaction);
+  }
+  return transactions;
+};
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("Response was not valid JSON");
+  }
+};
+
+/**
+ * Reads a model that replies in plain text (Gemini Nano on Android), which may
+ * wrap its JSON in a code fence or a sentence.
+ */
+export const parseModelReply = (reply: string): ModelExtractedTransaction[] => {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  return readModelTransactions(parseJson(reply.slice(start, end + 1)));
+};
 
 const NUMBER_IN_TEXT = /\d+(?:,\d{3})*(?:\.\d{1,2})?/g;
 const MODEL_AMOUNT =

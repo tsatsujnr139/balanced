@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { normalizeModelTransactions } from "./model";
+import { normalizeModelTransactions, parseModelReply } from "./model";
 
 const SOURCE = `Your account 0012 was debited GHS 1,250.50 for ECG prepaid on 2026-11-18 09:15. Charge GHS 2.00. Avail bal GHS 3,400.25. Ref TX-99812.
 Airtime purchase of GHS 20.00 successful.`;
@@ -193,5 +193,36 @@ Payment received for GHS 21.00 from John Doe Reference: EXPRESSPAY.`;
     );
 
     expect(transaction?.institution).toBe("Zeepay");
+  });
+});
+
+describe("parseModelReply", () => {
+  const reply =
+    '{"transactions":[{"amount":"20","direction":"debit","summary":"Groundnut","fee":null,"reference":" "}]}';
+  const expected = [{ amount: "20", direction: "debit", summary: "Groundnut" }];
+
+  test("reads bare JSON and drops empty fields", () => {
+    expect(parseModelReply(reply)).toStrictEqual(expected);
+  });
+
+  test("reads JSON wrapped in a code fence or a sentence", () => {
+    expect(parseModelReply(`\`\`\`json\n${reply}\n\`\`\``)).toStrictEqual(
+      expected
+    );
+    expect(parseModelReply(`Here you go: ${reply}`)).toStrictEqual(expected);
+  });
+
+  test("skips entries without an amount or a direction", () => {
+    expect(
+      parseModelReply('{"transactions":[{"amount":20},{"summary":"x"}]}')
+    ).toStrictEqual([]);
+  });
+
+  test("throws on a reply it can't use, so the next reader gets a turn", () => {
+    expect(() => parseModelReply("I couldn't find any")).toThrow("JSON");
+    expect(() => parseModelReply('{"transactions":[{"amount":"2')).toThrow(
+      "JSON"
+    );
+    expect(() => parseModelReply('{"result":[]}')).toThrow("transactions");
   });
 });
