@@ -1,7 +1,7 @@
 import { Host, Icon as ExpoUIIcon } from "@expo/ui";
 import type { SFSymbol, SymbolViewProps } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 
 import { CONTENT_ICON_MAP } from "@/constants/content-icon-map";
 
@@ -12,6 +12,9 @@ import { CONTENT_ICON_MAP } from "@/constants/content-icon-map";
  * font (a known centering quirk), so this renders a real Jetpack Compose
  * vector icon instead, looked up from `CONTENT_ICON_MAP`. Not used inside
  * `headerLeft`/`headerRight` (see `header-icon-button.tsx` for why).
+ *
+ * The Compose view claims any touch that lands on it, which would leave a dead
+ * spot in the middle of every icon button, so the wrapper turns touches off.
  */
 export function Icon(props: SymbolViewProps) {
   if (Platform.OS !== "android") {
@@ -26,12 +29,14 @@ export function Icon(props: SymbolViewProps) {
   }
 
   return (
-    <Host matchContents>
-      <ExpoUIIcon
-        color={props.tintColor}
-        name={source}
-        size={props.size ?? 24}
-      />
-    </Host>
+    <View pointerEvents="none">
+      <Host matchContents>
+        <ExpoUIIcon
+          color={props.tintColor}
+          name={source}
+          size={props.size ?? 24}
+        />
+      </Host>
+    </View>
   );
 }
