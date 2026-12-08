@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Stack } from "expo-router/stack";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -11,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AndroidHeaderTextButton } from "@/components/android-header-text-button";
 import { Icon as SymbolView } from "@/components/icon";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -56,6 +58,13 @@ export default function AccountScreen() {
     accountId ? { accountId: accountId as Id<"accounts"> } : "skip",
     { initialNumItems: 10 }
   );
+  const openEditor = () => {
+    if (!accountId) {
+      return;
+    }
+
+    router.push({ params: { id: accountId }, pathname: "/add-account" });
+  };
 
   return (
     <>
@@ -278,24 +287,24 @@ export default function AccountScreen() {
       </View>
 
       <Stack.Screen.Title>{account?.name ?? "Account"}</Stack.Screen.Title>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
+      {Platform.OS === "android" ? (
+        <AndroidHeaderTextButton
           accessibilityLabel="Edit account"
           disabled={!accountId}
-          onPress={() => {
-            if (!accountId) {
-              return;
-            }
-
-            router.push({
-              params: { id: accountId },
-              pathname: "/add-account",
-            });
-          }}
-        >
-          Edit
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+          label="Edit"
+          onPress={openEditor}
+        />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            accessibilityLabel="Edit account"
+            disabled={!accountId}
+            onPress={openEditor}
+          >
+            Edit
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
     </>
   );
 }

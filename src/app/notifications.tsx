@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { Stack } from "expo-router/stack";
-import { Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 
+import { AndroidHeaderTextButton } from "@/components/android-header-text-button";
 import { Icon as SymbolView } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -81,7 +82,16 @@ export default function NotificationsScreen() {
     <>
       <Stack.Screen.BackButton displayMode="minimal" />
       <Stack.Screen.Title large>Notifications</Stack.Screen.Title>
-      {notifications.length > 0 ? (
+      {Platform.OS === "android" ? (
+        // Always rendered: screen options outlive an unmounted header button.
+        <AndroidHeaderTextButton
+          accessibilityLabel="Clear all notifications"
+          disabled={notifications.length === 0}
+          label="Clear"
+          onPress={clearNotifications}
+        />
+      ) : null}
+      {Platform.OS !== "android" && notifications.length > 0 ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             accessibilityLabel="Clear all notifications"

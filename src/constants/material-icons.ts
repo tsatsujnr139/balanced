@@ -5,12 +5,22 @@ import type { AndroidSymbol, SFSymbol } from "expo-symbols";
  * and toolbar buttons.
  */
 export const MaterialIcons: Record<
-  "add" | "check" | "chevronLeft" | "close" | "notifications" | "search",
+  | "add"
+  | "capture"
+  | "check"
+  | "chevronLeft"
+  | "close"
+  | "notifications"
+  | "search",
   { ios: SFSymbol; android: AndroidSymbol; offsetY?: number; size?: number }
 > = {
   add: {
     android: "add",
     ios: "plus",
+  },
+  capture: {
+    android: "document_scanner",
+    ios: "text.viewfinder",
   },
   check: {
     android: "check",

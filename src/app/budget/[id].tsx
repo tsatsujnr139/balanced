@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -13,6 +14,7 @@ import {
   useColorScheme,
 } from "react-native";
 
+import { AndroidHeaderTextButton } from "@/components/android-header-text-button";
 import { Icon as SymbolView } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -354,17 +356,30 @@ export default function BudgetDetailScreen() {
     <>
       <Stack.Screen.BackButton displayMode="minimal" />
       <Stack.Screen.Title>{budget.name}</Stack.Screen.Title>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
+      {Platform.OS === "android" ? (
+        <AndroidHeaderTextButton
           accessibilityLabel="Edit budget"
+          label="Edit"
           onPress={() => {
             router.push({ params: { id: budget.id }, pathname: "/add-budget" });
           }}
-          variant="plain"
-        >
-          Edit
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+        />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            accessibilityLabel="Edit budget"
+            onPress={() => {
+              router.push({
+                params: { id: budget.id },
+                pathname: "/add-budget",
+              });
+            }}
+            variant="plain"
+          >
+            Edit
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
 
       <ScrollView
         showsVerticalScrollIndicator={false}

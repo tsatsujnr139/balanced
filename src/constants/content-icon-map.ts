@@ -228,6 +228,18 @@ const visibilityOff =
 const waterDrop =
   require("@expo/material-symbols/water_drop.xml") as ImageSourcePropType;
 const work = require("@expo/material-symbols/work.xml") as ImageSourcePropType;
+const cloud =
+  require("@expo/material-symbols/cloud.xml") as ImageSourcePropType;
+const globe =
+  require("@expo/material-symbols/public.xml") as ImageSourcePropType;
+const photoLibrary =
+  require("@expo/material-symbols/photo_library.xml") as ImageSourcePropType;
+const gridView =
+  require("@expo/material-symbols/grid_view.xml") as ImageSourcePropType;
+const documentScanner =
+  require("@expo/material-symbols/document_scanner.xml") as ImageSourcePropType;
+const wandStars =
+  require("@expo/material-symbols/wand_stars.xml") as ImageSourcePropType;
 
 export const CONTENT_ICON_MAP: Partial<Record<SFSymbol, ImageSourcePropType>> =
   {
@@ -359,4 +371,10 @@ export const CONTENT_ICON_MAP: Partial<Record<SFSymbol, ImageSourcePropType>> =
     "wrench.and.screwdriver.fill": construction,
     xmark: close,
     "xmark.circle.fill": cancel,
+    cloud,
+    globe,
+    "photo.on.rectangle": photoLibrary,
+    "square.grid.2x2": gridView,
+    "text.viewfinder": documentScanner,
+    "wand.and.stars": wandStars,
   };

@@ -1,7 +1,7 @@
 import { useQuery } from "convex/react";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Stack } from "expo-router/stack";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import type { SearchBarCommands } from "react-native-screens";
 
@@ -11,9 +11,15 @@ import { TransactionList } from "@/features/finance/components/transaction-list"
 import { filterTransactions } from "@/features/finance/filter-transactions";
 import { useThemeColors } from "@/hooks/use-theme";
 
+const SEARCH_FOCUS_DELAY_MS = 250;
+
 export default function TransactionsScreen() {
   const colors = useThemeColors();
-  const { q } = useLocalSearchParams<{ q?: string }>();
+  const { focusSearch, q } = useLocalSearchParams<{
+    focusSearch?: string;
+    q?: string;
+  }>();
+  const shouldFocusSearch = focusSearch === "1";
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const [query, setQuery] = useState(q ?? "");
   const transactions = useQuery(api.finance.listTransactions);
@@ -24,6 +30,20 @@ export default function TransactionsScreen() {
       searchBarRef.current?.setText(q);
     }
   }, [q]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!shouldFocusSearch) {
+        return;
+      }
+      const timeout = setTimeout(() => {
+        searchBarRef.current?.focus();
+      }, SEARCH_FOCUS_DELAY_MS);
+      return () => {
+        clearTimeout(timeout);
+      };
+    }, [shouldFocusSearch])
+  );
 
   return (
     <>

@@ -94,7 +94,8 @@ export default function PlanningScreen() {
     width - HORIZONTAL_PADDING * 2,
     MaxContentWidth
   );
-  const cardWidth = (contentWidth - COLUMN_GAP) / 2;
+  // Rounded down so float error can't push the second card onto its own row.
+  const cardWidth = Math.floor((contentWidth - COLUMN_GAP) / 2);
 
   const cards: PlanningCard[] = [
     {

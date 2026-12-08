@@ -5,12 +5,14 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
 
+import { AndroidHeaderTextButton } from "@/components/android-header-text-button";
 import { Icon as SymbolView } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -293,14 +295,22 @@ export default function PlannedPaymentDetailScreen() {
     <>
       <Stack.Screen.BackButton displayMode="minimal" />
       <Stack.Screen.Title>{planned.name}</Stack.Screen.Title>
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
+      {Platform.OS === "android" ? (
+        <AndroidHeaderTextButton
           accessibilityLabel="Edit planned payment"
+          label="Edit"
           onPress={openEditor}
-        >
-          Edit
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+        />
+      ) : (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            accessibilityLabel="Edit planned payment"
+            onPress={openEditor}
+          >
+            Edit
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      )}
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"

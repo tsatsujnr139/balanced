@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Alert, Platform } from "react-native";
+import { ActivityIndicator, Alert, Platform, View } from "react-native";
 
 import { HeaderIconButton } from "@/components/header-icon-button";
 import { shouldDisableHeaderBlur } from "@/components/tab-stack-layout";
@@ -847,23 +847,40 @@ export default function AddTransactionLayout() {
     [closeForm]
   );
 
-  const renderSaveButton = useCallback(
-    () =>
-      isSubmitting || isLoadingExisting ? (
-        <ActivityIndicator />
-      ) : (
-        <HeaderIconButton
-          accessibilityLabel={
-            isCaptureDraft ? "Apply changes" : "Save transaction"
-          }
-          icon={MaterialIcons.check}
-          onPress={() => {
-            void submit();
-          }}
-          tintColor={colors.primary}
-        />
-      ),
-    [isCaptureDraft, isSubmitting, isLoadingExisting, submit, colors.primary]
+  const renderHeaderActions = useCallback(
+    () => (
+      <View style={{ alignItems: "center", flexDirection: "row" }}>
+        {isEditing || isCaptureDraft ? null : (
+          <HeaderIconButton
+            accessibilityLabel="Capture from text or screenshots"
+            icon={MaterialIcons.capture}
+            onPress={openCapture}
+          />
+        )}
+        {isSubmitting || isLoadingExisting ? (
+          <ActivityIndicator />
+        ) : (
+          <HeaderIconButton
+            accessibilityLabel={
+              isCaptureDraft ? "Apply changes" : "Save transaction"
+            }
+            icon={MaterialIcons.check}
+            onPress={() => {
+              void submit();
+            }}
+            tintColor={colors.primary}
+          />
+        )}
+      </View>
+    ),
+    [
+      isEditing,
+      isCaptureDraft,
+      isSubmitting,
+      isLoadingExisting,
+      submit,
+      colors.primary,
+    ]
   );
 
   const renderAddCategoryButton = useCallback(
@@ -923,7 +940,7 @@ export default function AddTransactionLayout() {
             headerLargeTitle: false,
             ...androidHeaderOptions({
               headerLeft: renderCloseButton,
-              headerRight: renderSaveButton,
+              headerRight: renderHeaderActions,
             }),
             title: isCaptureDraft
               ? "Edit captured transaction"
