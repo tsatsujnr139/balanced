@@ -1,6 +1,5 @@
 import { router } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { Platform } from "react-native";
 
 import { useFinance } from "@/features/finance/use-finance";
 import { useThemeColors } from "@/hooks/use-theme";
@@ -65,7 +64,6 @@ export default function AppTabs() {
         name="add-action"
         role="search"
         disabled
-        hidden={Platform.OS === "android"}
         listeners={{
           tabPress: () => {
             router.push("/add-transaction");

@@ -40,7 +40,12 @@ export default function TabLayout() {
             <StatusBar style="auto" />
             <AnimatedSplashOverlay />
             <AppLockGate>
-              <Stack screenOptions={{ headerShown: false }}>
+              <Stack
+                screenOptions={{
+                  headerShadowVisible: process.env.EXPO_OS !== "android",
+                  headerShown: false,
+                }}
+              >
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen
                   name="account/[id]"

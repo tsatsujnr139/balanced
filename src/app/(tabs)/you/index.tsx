@@ -7,9 +7,11 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon as SymbolView } from "@/components/icon";
 import { ThemedText } from "@/components/themed-text";
+import { BottomTabInset } from "@/constants/theme";
 import {
   normalizeFirstName,
   useLocalProfile,
@@ -64,6 +66,7 @@ function getAuthErrorMessage(
 
 export default function YouScreen() {
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
   const {
     firstName: savedLocalFirstName,
     isLoadingProfile,
@@ -152,7 +155,7 @@ export default function YouScreen() {
       className="flex-1 bg-background"
       contentContainerStyle={{
         gap: 24,
-        paddingBottom: 40,
+        paddingBottom: insets.bottom + BottomTabInset + 24,
         paddingHorizontal: 20,
       }}
       contentInsetAdjustmentBehavior="automatic"

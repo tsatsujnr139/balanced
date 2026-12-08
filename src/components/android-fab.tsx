@@ -4,9 +4,8 @@ import { ScreenFab } from "@/components/screen-fab";
 import { BottomTabInset } from "@/constants/theme";
 
 /**
- * Android-only floating "+" over the tab bar — replaces the disabled "+" tab
- * item, which NativeTabs hides on Android since there's no native FAB
- * primitive there.
+ * Android-only floating "+" above the tab bar, standing in for the "+" tab item
+ * that iOS has.
  */
 export function AndroidFab() {
   return (
