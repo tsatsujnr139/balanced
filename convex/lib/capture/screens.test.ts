@@ -214,6 +214,17 @@ describe("Bybit P2P orders", () => {
     expect(unparsedSegments).toEqual([]);
   });
 
+  test("reads a run-together order time and the payment method", () => {
+    const [transaction] = parse(
+      BYBIT_ORDER_DETAILS.replace("2026-11-19 11:47:58", "2026-11-1911:47:58")
+    ).transactions;
+
+    expect(transaction).toMatchObject({
+      occurredAt: { day: 19, hour: 11, minute: 47, month: 11, year: 2026 },
+      transfer: { destinationHint: "MoMo (P2P buyer pays)" },
+    });
+  });
+
   test("sends a complete order it can't read to the models", () => {
     const unknownLayout = BYBIT_ORDER_DETAILS.replace(
       "Total Quantity",

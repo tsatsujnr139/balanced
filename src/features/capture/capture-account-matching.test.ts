@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { parseCaptureText } from "../../../convex/lib/capture/parser";
 import type { Account } from "../finance/types";
 import {
+  hasSpecificCaptureDestination,
   matchCaptureAccounts,
   pickCaptureSourceAccountId,
   preferOwnerAccounts,
@@ -299,4 +300,31 @@ test("preferOwnerAccounts keeps every candidate when none is the owner's", () =>
   expect(
     preferOwnerAccounts(shared, ["Tsatsu"]).map((item) => item.id)
   ).toEqual(["a", "b"]);
+});
+
+test("a Bybit sale paid by MoMo lands in the MoMo wallet", () => {
+  const [transaction] = parseCaptureText(
+    "Completed Sold 1000.0000 USDT Sell USDT Amount 12,500.00 GHS Price 12.50 GHS Total Quantity 1,000.0000 USDT Order No. 2100000000000000009 Order Time 2026-11-1911:47:58 Payment Method I MoMo Leave A Review"
+  ).transactions;
+  if (!transaction) {
+    throw new Error("Missing test transaction");
+  }
+  const withBybit: Account[] = [
+    ...accounts,
+    {
+      id: "bybit",
+      name: "Bybit",
+      institution: "Bybit",
+      currency: "USDT",
+      balance: 0,
+      color: "",
+      symbol: "",
+      type: "investment",
+    },
+  ];
+
+  expect(hasSpecificCaptureDestination(transaction)).toBe(true);
+  expect(matchCaptureAccounts(transaction, withBybit).destinationIds).toEqual([
+    "momo",
+  ]);
 });

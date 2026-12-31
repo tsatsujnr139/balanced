@@ -554,8 +554,13 @@ const BYBIT_QTY = /(?:Qty|Total Quantity):? (?<qty>[\d,]+\.\d+) USDT/;
 // them as an extra digit, so take exactly 19.
 const BYBIT_ORDER_NO = /Order No\.? ?(?<orderNo>\d{19})/;
 const BYBIT_COUNTERPARTY = /(?:^|\s)[•=·] ?(?<party>.+?) \d{4}-\d{2}-\d{2}/;
+// Text recognition can run the date and time together: "2026-12-3111:12:13".
 const ISO_DATE_TIME =
-  /(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})/;
+  /(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2}) ?(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})/;
+// The details screen names how the buyer paid: "Payment Method I MoMo" (the
+// red bar before the name reads as "I").
+const BYBIT_PAYMENT_METHOD =
+  /Payment Method:? (?:[I|l] )?(?<method>[\p{L}][\p{L} .-]{1,30}?)(?= Leave A Review| FAQ| Order Dispute| View My Assets| Contact| Copy|$)/u;
 
 /**
  * Bybit P2P "Orders" list (one transaction per completed order) and the
@@ -592,6 +597,7 @@ const parseBybitP2pOrders = (text: string): Match[] => {
       year: Number(year),
     };
     const counterpartyName = BYBIT_COUNTERPARTY.exec(block)?.[1]?.trim();
+    const paymentMethod = BYBIT_PAYMENT_METHOD.exec(block)?.[1]?.trim();
     const isSell = heading[1] === "Sell";
     const usdt = parseAmountToMinorUnits(qty);
     const ghs = parseAmountToMinorUnits(fiat);
@@ -619,7 +625,10 @@ const parseBybitP2pOrders = (text: string): Match[] => {
         provider: isSell ? "bybit" : "other",
         transactionId: orderNo,
         transfer: {
-          destinationHint: isSell ? "Cedi account (P2P buyer pays)" : "Bybit",
+          // The buyer pays into the account behind the payment method.
+          destinationHint: isSell
+            ? `${paymentMethod ?? "Cedi account"} (P2P buyer pays)`
+            : "Bybit",
           rate,
           toAmount: isSell ? ghs : usdt,
           toCurrency: isSell ? "GHS" : "USDT",

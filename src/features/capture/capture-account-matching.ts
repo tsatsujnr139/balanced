@@ -96,6 +96,35 @@ const sourceCandidates = (
   };
 };
 
+/**
+ * Wallets a transfer's destination names, e.g. "MoMo (P2P buyer pays)" on a
+ * Bybit sale or "Ghanapay Push" on a MoMo top-up. GhanaPay is checked first.
+ */
+const DESTINATION_KINDS: [RegExp, SourceKind][] = [
+  [GHANAPAY_ACCOUNT, GHANAPAY_KIND],
+  [MOMO_ACCOUNT, MOMO_KIND],
+];
+
+const destinationKind = (
+  transaction: CapturedTransfer
+): SourceKind | undefined => {
+  const hint = transaction.transfer?.destinationHint ?? "";
+  return DESTINATION_KINDS.find(([pattern]) => pattern.test(hint))?.[1];
+};
+
+const namedDestinations = (
+  transaction: CapturedTransfer,
+  accounts: Account[]
+): Account[] => {
+  const kind = destinationKind(transaction);
+  const currency = transaction.transfer?.toCurrency ?? transaction.currency;
+  return kind
+    ? accounts.filter(
+        (account) => account.currency === currency && kind(account)
+      )
+    : [];
+};
+
 /** Avoid guessing when several accounts match the same wallet or bank. */
 export const matchCaptureAccounts = (
   transaction: CapturedTransfer,
@@ -114,14 +143,7 @@ export const matchCaptureAccounts = (
               `${account.name} ${account.institution}`
             )
         )
-      : transaction.transfer &&
-          GHANAPAY_ACCOUNT.test(transaction.transfer.destinationHint ?? "")
-        ? accounts.filter(
-            (account) =>
-              account.currency === transaction.currency &&
-              GHANAPAY_ACCOUNT.test(`${account.name} ${account.institution}`)
-          )
-        : [];
+      : namedDestinations(transaction, accounts);
   return {
     sourceId:
       source.strict && source.candidates.length === 1
@@ -162,7 +184,4 @@ export const hasSpecificCaptureDestination = (
   transaction: CapturedTransfer
 ): boolean =>
   transaction.transfer?.kind === "Wallet2Bank" ||
-  Boolean(
-    transaction.transfer &&
-    GHANAPAY_ACCOUNT.test(transaction.transfer.destinationHint ?? "")
-  );
+  destinationKind(transaction) !== undefined;
