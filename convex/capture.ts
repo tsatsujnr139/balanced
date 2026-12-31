@@ -35,6 +35,7 @@ const RESPONSE_SCHEMA = {
           transactionId: OPTIONAL_STRING,
           toAmount: OPTIONAL_STRING,
           toCurrency: OPTIONAL_STRING,
+          toAccount: OPTIONAL_STRING,
         },
         required: [
           "amount",
@@ -51,6 +52,7 @@ const RESPONSE_SCHEMA = {
           "transactionId",
           "toAmount",
           "toCurrency",
+          "toAccount",
         ],
         type: "object",
       },

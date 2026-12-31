@@ -260,7 +260,12 @@ enum TransactionExtractor {
     complete transaction notification. Copy numbers exactly as printed and never \
     invent values: leave a field empty when the message does not state it. Skip \
     promotional messages, Messages-app timestamps, and messages cut off at the \
-    start or end.
+    start or end. When one movement shows two different currencies (a crypto \
+    P2P order, a Wise or Grey transfer, a currency conversion), it is one \
+    exchange, not two transactions: amount and currency are what the account \
+    holder gave up, direction is debit, and toAmount and toCurrency are what \
+    they received. Selling USDT for cedis: amount is the USDT quantity, \
+    toAmount the GHS amount. A price or exchange rate is never an amount.
     """
   #endif
 }
@@ -269,17 +274,20 @@ enum TransactionExtractor {
 @available(iOS 26.0, *)
 @Generable(description: "One money movement described in a notification")
 struct ExtractedTransaction {
-  @Guide(description: "Amount as printed, digits and decimal point only, e.g. 1071.75")
+  @Guide(description: "Amount as printed, digits and decimal point only, keeping every decimal, e.g. 1071.75 or 1204.8192. For an exchange, the amount given up.")
   var amount: String
 
   @Guide(description: "Currency code for the sent amount, e.g. GHS, USD, USDT. Use the currency printed, not a default.")
   var currency: String?
 
-  @Guide(description: "Amount received for a currency exchange, digits and decimal point only, when printed")
+  @Guide(description: "For a currency exchange or crypto trade, the amount received in the other currency, digits and decimal point only. Never a price or rate.")
   var toAmount: String?
 
-  @Guide(description: "Currency code of the received amount, e.g. USD, USDT, GHS, when printed")
+  @Guide(description: "For a currency exchange or crypto trade, the currency received, e.g. GHS when selling USDT for cedis")
   var toCurrency: String?
+
+  @Guide(description: "For an exchange, where the received money went when printed, e.g. a P2P order's payment method such as MoMo")
+  var toAccount: String?
 
   @Guide(
     description: "debit when money left the account holder's account, credit when it arrived",
@@ -327,6 +335,7 @@ struct ExtractedTransaction {
       "currency": currency,
       "toAmount": toAmount,
       "toCurrency": toCurrency,
+      "toAccount": toAccount,
       "fee": fee,
       "institution": institution,
       "occurredAt": occurredAt,

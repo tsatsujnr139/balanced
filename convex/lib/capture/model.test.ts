@@ -226,3 +226,98 @@ describe("parseModelReply", () => {
     expect(() => parseModelReply('{"result":[]}')).toThrow("transactions");
   });
 });
+
+describe("currency exchanges", () => {
+  const ORDER =
+    "Completed Sold 1204.8192 USDT Sell USDT Amount 15,000.00 GHS Price 12.45 GHS Total Quantity 1,204.8192 USDT Order No. 2100000000000000001 Payment Method MoMo";
+
+  test("reads a USDT sale with four decimals as one exchange to MoMo", () => {
+    const [transaction] = normalizeModelTransactions(
+      [
+        {
+          amount: "1204.8192",
+          currency: "USDT",
+          direction: "debit",
+          institution: "Bybit",
+          toAccount: "MoMo",
+          toAmount: "15000.00",
+          toCurrency: "GHS",
+          transactionId: "2100000000000000001",
+        },
+      ],
+      ORDER
+    );
+
+    expect(transaction).toMatchObject({
+      amount: 120_482,
+      currency: "USDT",
+      direction: "debit",
+      externalRef: "bybit:2100000000000000001",
+      transfer: {
+        destinationHint: "MoMo",
+        toAmount: 1_500_000,
+        toCurrency: "GHS",
+      },
+    });
+    expect(transaction?.transfer?.rate).toBeCloseTo(12.45, 2);
+  });
+
+  test("accepts amounts that keep their currency", () => {
+    const [transaction] = normalizeModelTransactions(
+      [
+        {
+          amount: "1,204.8192 USDT",
+          currency: "USDT",
+          direction: "debit",
+          toAmount: "GHS 15,000.00",
+          toCurrency: "GHS",
+        },
+      ],
+      ORDER
+    );
+
+    expect(transaction).toMatchObject({
+      amount: 120_482,
+      transfer: { toAmount: 1_500_000 },
+    });
+  });
+
+  test("turns an exchange reported as money arriving the right way round", () => {
+    const [transaction] = normalizeModelTransactions(
+      [
+        {
+          amount: "15000.00",
+          currency: "GHS",
+          direction: "credit",
+          toAmount: "1204.8192",
+          toCurrency: "USDT",
+        },
+      ],
+      ORDER
+    );
+
+    expect(transaction).toMatchObject({
+      amount: 120_482,
+      currency: "USDT",
+      direction: "debit",
+      transfer: { toAmount: 1_500_000, toCurrency: "GHS" },
+    });
+  });
+
+  test("never takes a price that isn't printed as the received amount", () => {
+    const [transaction] = normalizeModelTransactions(
+      [
+        {
+          amount: "1204.8192",
+          currency: "USDT",
+          direction: "debit",
+          toAmount: "15005.00",
+          toCurrency: "GHS",
+        },
+      ],
+      ORDER
+    );
+
+    expect(transaction?.transfer).toBeUndefined();
+  });
+});

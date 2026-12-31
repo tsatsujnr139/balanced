@@ -33,19 +33,22 @@ export interface ModelExtractedTransaction {
   /** Amount and currency received on an exchange, copied from the source. */
   toAmount?: string;
   toCurrency?: string;
+  /** Where the received money went, e.g. a P2P order's payment method "MoMo". */
+  toAccount?: string;
 }
 
 /** Instructions for a model reading notifications, shared by cloud and Android. */
-export const EXTRACTION_PROMPT = `You read bank and mobile money notifications (SMS text, or text recognised from a screenshot) for a personal finance app in Ghana.
+export const EXTRACTION_PROMPT = `You read bank and mobile money notifications (SMS text, or text recognised from a screenshot of a banking, wallet, or exchange app) for a personal finance app in Ghana.
 Extract every complete transaction notification. Copy numbers exactly as printed and never invent values: use null when the message does not state a field.
 Skip promotional messages, Messages-app timestamps, and messages cut off at the start or end.
 direction is "debit" when money left the account holder's account and "credit" when it arrived.
-Amounts, fees, and balances are digits with an optional decimal point (e.g. 1071.75), without currency. currency is the code the amount is in (GHS, USD, USDT, …); use GHS for cedis.
+Amounts, fees, and balances are digits with an optional decimal point, without currency or thousands separators, keeping every printed decimal (e.g. 1071.75, 1204.8192). currency is the code the amount is in (GHS, USD, USDT, …); use GHS for cedis.
 occurredAt is the date and time printed inside the message as "YYYY-MM-DD HH:MM".
-For a currency exchange, toAmount and toCurrency are the received amount and currency printed in the notification; otherwise use null.
+Currency exchanges: when one movement shows two different currencies, such as a crypto P2P order (Bybit, Binance), a Wise or Grey transfer, or a card or account conversion, it is ONE exchange, never two transactions. amount and currency are what the account holder gave up, direction is "debit", and toAmount and toCurrency are what they received. Selling USDT for cedis: amount is the USDT quantity, currency "USDT", toAmount the cedi amount, toCurrency "GHS". Buying USDT with cedis is the reverse: amount is the cedi amount, currency "GHS", toAmount the USDT quantity, toCurrency "USDT". A price or exchange rate (e.g. "Price 12.45 GHS", "1 USD = 15.20 GHS") is never an amount. toAccount is where the received money went when the text says (a P2P order's payment method such as "MoMo", or a named receiving account or bank); otherwise null. For anything that is not an exchange, toAmount, toCurrency, and toAccount are null.
+Example: "Sold 1204.8192 USDT Sell USDT Amount 15,000.00 GHS Price 12.45 GHS Total Quantity 1,204.8192 USDT Order No. 2100000000000000001 Order Time 2026-12-31 11:12:13 Payment Method MoMo" is one transaction: amount "1204.8192", currency "USDT", direction "debit", toAmount "15000.00", toCurrency "GHS", toAccount "MoMo", institution "Bybit", transactionId "2100000000000000001", occurredAt "2026-12-31 11:12".
 summary is a short description of what the payment was for.
-balanceAfter is the account balance printed after the transaction. counterparty is the other party's name, phone number, or network. institution is who sent the notification (e.g. MTN MoMo, Telecel Cash, a bank). sourceText is the notification copied verbatim.
-The user may instead type or dictate a quick note such as "Boiled groundnut 20 cash" or "Uber 45 momo". Read it as one transaction: the number is the amount in GHS unless another currency is named, direction is "debit" unless the note says money came in, summary is what it was for, institution is the account named (e.g. "Cash", "MoMo", "GhanaPay") or null, and sourceText is the whole note.`;
+balanceAfter is the account balance printed after the transaction. counterparty is the other party's name, phone number, or network. institution is who sent the notification or whose app the screenshot shows (e.g. MTN MoMo, Telecel Cash, a bank, Bybit). sourceText is the notification copied verbatim.
+The user may instead type or dictate a quick note such as "Boiled groundnut 20 cash" or "Uber 45 momo". Read it as one transaction: the number is the amount in GHS unless another currency is named, direction is "debit" unless the note says money came in, summary is what it was for, institution is the account named (e.g. "Cash", "MoMo", "GhanaPay") or null, and sourceText is the whole note. A note like "Sold 100 USDT for 1245 cedis to momo" is an exchange as above.`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,6 +66,7 @@ const STRING_FIELDS = [
   "transactionId",
   "toAmount",
   "toCurrency",
+  "toAccount",
 ] as const;
 
 /** Keeps only well-typed fields; anything else the model returned is dropped. */
@@ -114,9 +118,11 @@ export const parseModelReply = (reply: string): ModelExtractedTransaction[] => {
   return readModelTransactions(parseJson(reply.slice(start, end + 1)));
 };
 
-const NUMBER_IN_TEXT = /\d+(?:,\d{3})*(?:\.\d{1,2})?/g;
+// Any number of decimals: USDT quantities print four ("1,204.8192").
+const NUMBER_IN_TEXT = /\d+(?:,\d{3})*(?:\.\d+)?/g;
+// Models sometimes keep the currency: "GHS 15,000.00", "1204.8192 USDT".
 const MODEL_AMOUNT =
-  /^\s*(?:GHS|GH₵|₵)?\s*(?<value>\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*$/i;
+  /^\s*(?:[A-Z]{3,4}|GH₵|₵|\$)?\s*(?<value>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:[A-Z]{3,4})?\s*$/i;
 const MODEL_DATE_TIME =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})[ T](?<hour>\d{2}):(?<minute>\d{2})/;
 const WHITESPACE = /\s+/g;
@@ -299,10 +305,42 @@ export const normalizeModelTransactions = (
 
   for (const item of items) {
     const direction = item.direction?.trim().toLocaleLowerCase();
-    const amount = verifiedAmount(item.amount, printed);
-    if (!(amount && direction && DIRECTIONS.has(direction))) {
+    const readAmount = verifiedAmount(item.amount, printed);
+    if (!(readAmount && direction && DIRECTIONS.has(direction))) {
       continue;
     }
+
+    const readCurrency =
+      item.currency && CURRENCY_CODE.test(item.currency.trim().toUpperCase())
+        ? item.currency.trim().toUpperCase()
+        : DEFAULT_CURRENCY;
+    const readToCurrency = item.toCurrency?.trim().toUpperCase();
+    const readToAmount = verifiedAmount(item.toAmount, printed);
+    const hasToSide = Boolean(
+      readToAmount && readToCurrency && CURRENCY_CODE.test(readToCurrency)
+    );
+    const isExchange = hasToSide && readToCurrency !== readCurrency;
+    // An exchange gives up one currency for another. A model that reports
+    // it as money arriving has the sides the wrong way round.
+    const isFlipped = isExchange && direction === "credit";
+    const amount = isFlipped ? (readToAmount ?? readAmount) : readAmount;
+    const currency = isFlipped
+      ? (readToCurrency ?? readCurrency)
+      : readCurrency;
+    const toAmount = isFlipped ? readAmount : readToAmount;
+    const toCurrency = isFlipped ? readCurrency : readToCurrency;
+    const typedDirection: CaptureDirection = isExchange
+      ? "debit"
+      : (direction as CaptureDirection);
+    const transfer =
+      hasToSide && toAmount && toCurrency
+        ? {
+            destinationHint: clean(item.toAccount),
+            rate: toAmount / amount,
+            toAmount,
+            toCurrency,
+          }
+        : undefined;
 
     const occurredAt = parseModelDateTime(item.occurredAt);
     const itemSourceText = clean(item.sourceText) ?? "";
@@ -315,7 +353,6 @@ export const normalizeModelTransactions = (
     const counterpartyName = clean(item.counterparty);
     const transactionId = clean(item.transactionId)?.replace(WHITESPACE, "");
     const balanceAfter = verifiedAmount(item.balanceAfter, printed);
-    const typedDirection = direction as CaptureDirection;
     const externalRef = modelExternalRef({
       amount,
       balanceAfter,
@@ -328,17 +365,6 @@ export const normalizeModelTransactions = (
       continue;
     }
     seenRefs.add(externalRef);
-
-    const currency =
-      item.currency && CURRENCY_CODE.test(item.currency.trim().toUpperCase())
-        ? item.currency.trim().toUpperCase()
-        : DEFAULT_CURRENCY;
-    const toCurrency = item.toCurrency?.trim().toUpperCase();
-    const toAmount = verifiedAmount(item.toAmount, printed);
-    const transfer =
-      toAmount && toCurrency && CURRENCY_CODE.test(toCurrency)
-        ? { toAmount, toCurrency, rate: toAmount / amount }
-        : undefined;
 
     transactions.push({
       transfer,

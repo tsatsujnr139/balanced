@@ -33,6 +33,8 @@ export interface OnDeviceExtractedTransaction {
   currency?: string;
   toAmount?: string;
   toCurrency?: string;
+  /** Where the received money went on an exchange, when printed. */
+  toAccount?: string;
   direction: "credit" | "debit";
   fee?: string;
   institution?: string;
