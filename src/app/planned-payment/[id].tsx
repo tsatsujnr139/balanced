@@ -196,6 +196,8 @@ export default function PlannedPaymentDetailScreen() {
   const cancelOccurrence = useMutation(
     api.finance.skipPlannedPaymentOccurrence
   );
+  const addToBudget = useMutation(api.finance.addPlannedPaymentToBudget);
+  const [isAddingBudget, setIsAddingBudget] = useState(false);
   const [busyDueDate, setBusyDueDate] = useState<string | null>(null);
 
   const openEditor = () => {
@@ -356,6 +358,48 @@ export default function PlannedPaymentDetailScreen() {
             )}
           </ThemedText>
         </View>
+
+        {planned.type !== "income" ? (
+          <View className="gap-2">
+            <Pressable
+              accessibilityRole="button"
+              disabled={isAddingBudget}
+              className="items-center rounded-2xl bg-card p-4"
+              onPress={async () => {
+                if (isAddingBudget) {return;}
+                setIsAddingBudget(true);
+                try {
+                  const budgetId =
+                    planned.budgetId ?? (await addToBudget({ id: planned.id }));
+                  router.push({
+                    pathname: "/budget/[id]",
+                    params: { id: budgetId },
+                  });
+                } catch (error) {
+                  Alert.alert(
+                    "Could not add to budget",
+                    error instanceof Error ? error.message : "Please try again."
+                  );
+                } finally {
+                  setIsAddingBudget(false);
+                }
+              }}
+            >
+              {isAddingBudget ? (
+                <ActivityIndicator />
+              ) : (
+                <ThemedText type="smallBold">
+                  {planned.budgetId ? "View budget" : "Add to budget"}
+                </ThemedText>
+              )}
+            </Pressable>
+            <ThemedText type="small" color="muted">
+              {planned.budgetId
+                ? "This payment’s allocation has been added. Future edits to the payment won’t change the budget automatically."
+                : "Adds this amount to a matching budget or creates one. Your payment schedule stays active."}
+            </ThemedText>
+          </View>
+        ) : null}
 
         <View>
           <FieldSectionLabel>Payment overview</FieldSectionLabel>

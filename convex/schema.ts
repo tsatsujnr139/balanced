@@ -141,6 +141,8 @@ export default defineSchema({
     .index("by_transactionId", ["transactionId"]),
 
   plannedPayments: defineTable({
+    /** Budget allocation already added for this payment. */
+    budgetId: v.optional(v.id("budgets")),
     accountId: v.id("accounts"),
     /** Positive amount in minor units (cents); sign derived from `type`. */
     amount: v.number(),

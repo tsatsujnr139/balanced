@@ -3288,7 +3288,11 @@ export const getPlannedPayment = query({
       })
     );
 
+    const linkedBudget = payment.budgetId
+      ? await ctx.db.get("budgets", payment.budgetId)
+      : null;
     return {
+      budgetId: linkedBudget?._id ?? null,
       accountId: payment.accountId,
       accountName: account?.name ?? "Unknown",
       amount: payment.amount,
@@ -3463,6 +3467,77 @@ export const updatePlannedPayment = mutation({
     });
 
     return args.id;
+  },
+});
+
+/** Add the scheduled amount once, retaining the payment and its history. */
+export const addPlannedPaymentToBudget = mutation({
+  args: { id: v.id("plannedPayments") },
+  returns: v.id("budgets"),
+  handler: async (ctx, args) => {
+    const payment = await ctx.db.get("plannedPayments", args.id);
+    if (!payment) {
+      throw new Error("Planned payment not found");
+    }
+    if (payment.type === "income") {
+      throw new Error("Only expenses and transfers can be added to a budget");
+    }
+    if (payment.budgetId && (await ctx.db.get("budgets", payment.budgetId))) {
+      return payment.budgetId;
+    }
+    const period =
+      payment.frequency === "once" ? "one_time" : payment.frequency;
+    const periodInterval = period === "one_time" ? 1 : payment.interval;
+    let matchingBudget: Doc<"budgets"> | undefined;
+    let nextOrder = 0;
+    for await (const budget of ctx.db
+      .query("budgets")
+      .withIndex("by_user", (q) => q.eq("userId", payment.userId))) {
+      nextOrder = Math.max(nextOrder, budget.order + 1);
+      const matchesScope =
+        payment.type === "transfer"
+          ? budget.toAccountId === payment.toAccountId
+          : budget.category === payment.category;
+      if (
+        !matchingBudget &&
+        matchesScope &&
+        (budget.type ?? "expense") === payment.type &&
+        budget.currency === payment.currency &&
+        (budget.period ?? "monthly") === period &&
+        normalizeBudgetPeriodInterval(budget.periodInterval) ===
+          periodInterval &&
+        (budget.status ?? "active") === "active"
+      ) {
+        matchingBudget = budget;
+      }
+    }
+    let budgetId: Id<"budgets">;
+    if (matchingBudget) {
+      budgetId = matchingBudget._id;
+      await ctx.db.patch("budgets", budgetId, {
+        limit: matchingBudget.limit + payment.amount,
+      });
+    } else {
+      budgetId = await ctx.db.insert("budgets", {
+        name: payment.type === "transfer" ? payment.name : payment.category,
+        category: payment.category,
+        color: payment.categoryColor,
+        symbol: payment.categorySymbol,
+        currency: payment.currency,
+        limit: payment.amount,
+        type: payment.type,
+        toAccountId:
+          payment.type === "transfer" ? payment.toAccountId : undefined,
+        period,
+        periodInterval,
+        order: nextOrder,
+        status: "active",
+        tagIds: payment.tagIds,
+        userId: payment.userId,
+      });
+    }
+    await ctx.db.patch("plannedPayments", payment._id, { budgetId });
+    return budgetId;
   },
 });
 
