@@ -520,6 +520,60 @@ describe("MTN MoMo thread", () => {
   });
 });
 
+// The completed-payment message in both layouts: reference first with "Tax
+// charged", then reference last with "Tax was".
+const MOMO_COMPLETED_PAIR = `Today 15:07
+Your payment of GHS 80.00 to
+ACME GADGETS has been completed at
+2026-12-31 15:07:55. Reference: Screen
+protector. Your new balance: GHS
+1992.40. Fee was GHS 0.80 Tax
+charged: GHSO. Financial Transaction Id:
+97000000001. External Transaction Id:
+-.Download the MoMo App for a Faster &
+Easier Experience Click here: https://
+mtnmymomo.onelink.me/XJOt/MoMo
+Your payment of GHS 400.00 to
+GHANAPAY PUSH has been completed
+at 2026-12-31 15:12:50. Your new
+balance: GHS 1584.90. Fee was GHS
+7.50 Tax was GHS -. Reference: -.
+Financial Transaction Id: 97000000002.
+External Transaction Id:
+97000000002.Download the MoMo App
+for a Faster & Easier Experience Click
+here: https://mtnmymomo.onelink.me/
+XJOt/MoMo`;
+
+describe("MTN MoMo completed payments", () => {
+  test("reads each message on its own, whichever order the reference is in", () => {
+    const { transactions, unparsedSegments } = parse(MOMO_COMPLETED_PAIR);
+
+    expect(
+      transactions.map(({ amount, counterpartyName, fee, reference }) => ({
+        amount,
+        counterpartyName,
+        fee,
+        reference,
+      }))
+    ).toEqual([
+      {
+        amount: 8000,
+        counterpartyName: "Acme Gadgets",
+        fee: 80,
+        reference: "Screen protector",
+      },
+      {
+        amount: 40_000,
+        counterpartyName: "Ghanapay Push",
+        fee: 750,
+        reference: undefined,
+      },
+    ]);
+    expect(unparsedSegments).toEqual([]);
+  });
+});
+
 const FNB_APP_CARD_PAYMENT = `14:12
 VISA ISSUER
 -GH₵329.17

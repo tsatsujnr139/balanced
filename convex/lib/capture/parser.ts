@@ -140,9 +140,12 @@ const MOMO_PAYMENT = new RegExp(
 
 // MTN MoMo: "Your payment of GHS 4500.00 to GHANAPAY PUSH has been completed
 // at 2026-11-17 11:57:24. Your new balance: GHS 5479.11. Fee was GHS 7.50
-// Tax was GHS -. Reference: -. Financial Transaction Id: 94019968818."
+// Tax was GHS -. Reference: -. Financial Transaction Id: 94019968818." and
+// "... completed at 2026-12-31 15:07:55. Reference: Screen protector. Your new
+// balance: GHS 14992.40. Fee was GHS 0.80 Tax charged: GHS0. Financial
+// Transaction Id: 97381583013." The payee never runs into the next message.
 const MOMO_PAYMENT_COMPLETED = new RegExp(
-  String.raw`Your payment of ${GHS}${AMOUNT} to (.+?) has been completed at (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\. Your new balance: ${GHS}${AMOUNT} ?\. Fee was ${GHS}(${AMOUNT_BODY}|-) ?\.? Tax was ${GHS}(?:${AMOUNT_BODY}|-) ?\. Reference: ?(.*?)\. Financial Transaction Id: ?(\d+)`,
+  String.raw`Your payment of ${GHS}${AMOUNT} to ((?:(?!Your payment of ).)+?) has been completed at (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) ?\.(?: ?Reference: ?(.*?)\.)? ?Your new balance: ${GHS}${AMOUNT} ?\. ?Fee was ${GHS}(${AMOUNT_BODY}|-) ?\.? ?Tax (?:was|charged):? ?(?:${GHS})?(?:${AMOUNT_BODY}|-) ?\.?(?: ?Reference: ?(.*?)\.)? ?Financial Transaction Id: ?(\d+)`,
   "gi"
 );
 
@@ -429,12 +432,13 @@ const parseMomoPaymentCompleted = (text: string): Match[] =>
       hour,
       minute,
       second,
+      referenceBefore,
       balance,
       fee,
-      reference,
+      referenceAfter,
       transactionId,
     ] = match;
-    const ref = meaningfulReference(reference);
+    const ref = meaningfulReference(referenceBefore ?? referenceAfter);
     const counterpartyName = titleCase(party?.trim() ?? "");
     const bank = walletBankDestination(party?.trim() ?? "");
     return {
