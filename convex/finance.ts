@@ -14,6 +14,7 @@ import {
 import {
   accountType,
   budgetPeriod,
+  budgetType,
   plannedPaymentFrequency,
   plannedPaymentType,
 } from "./schema";
@@ -49,6 +50,28 @@ function sumBudgetSpent(transactions: Doc<"transactions">[]): number {
   return transactions.reduce(
     (total, transaction) => total - transaction.amount,
     0
+  );
+}
+
+/** Transfer budgets count only the outgoing leg, in its source currency. */
+function matchesBudgetTransaction(
+  budget: Doc<"budgets">,
+  transaction: Doc<"transactions">
+): boolean {
+  if (transaction.currency !== budget.currency) {
+    return false;
+  }
+  const kind = resolveTransactionKind(transaction);
+  if (budget.type === "transfer") {
+    return (
+      kind === "transfer_out" &&
+      (!budget.toAccountId || transaction.toAccountId === budget.toAccountId)
+    );
+  }
+  return (
+    transaction.category === budget.category &&
+    kind !== "transfer_out" &&
+    kind !== "transfer_in"
   );
 }
 
@@ -115,7 +138,7 @@ function budgetPeriodStart(
   }
 }
 
-/** Loads budgets with `spent` computed live from matching-category expenses. */
+/** Loads budgets with `spent` computed live from matching expenses or outgoing transfers. */
 async function loadBudgetsWithSpend(ctx: QueryCtx) {
   const budgets = await ctx.db.query("budgets").collect();
   budgets.sort((a, b) => a.order - b.order);
@@ -146,7 +169,9 @@ async function loadBudgetsWithSpend(ctx: QueryCtx) {
   const now = Date.now();
   const trackedCategories = new Set(
     activeBudgets
-      .map((budget) => budget.category)
+      .map((budget) =>
+        budget.type === "transfer" ? TRANSFER_CATEGORY.name : budget.category
+      )
       .filter((name): name is string => Boolean(name))
   );
   const earliestStart = Math.min(
@@ -173,13 +198,12 @@ async function loadBudgetsWithSpend(ctx: QueryCtx) {
     const periodInterval = normalizeBudgetPeriodInterval(budget.periodInterval);
     const tagIds = budget.tagIds ?? (budget.tagId ? [budget.tagId] : []);
     let spent = budget.spent ?? 0;
-    if (budget.category) {
+    if (budget.category || budget.type === "transfer") {
       const periodStart = budgetPeriodStart(period, periodInterval, now);
       spent = sumBudgetSpent(
         categoryTransactions.filter(
           (transaction) =>
-            transaction.category === budget.category &&
-            transaction.currency === budget.currency &&
+            matchesBudgetTransaction(budget, transaction) &&
             transaction.date >= periodStart
         )
       );
@@ -187,6 +211,8 @@ async function loadBudgetsWithSpend(ctx: QueryCtx) {
 
     return {
       _id: budget._id,
+      type: budget.type ?? "expense",
+      toAccountId: budget.toAccountId ?? null,
       category: budget.category ?? null,
       color: budget.color,
       currency: budget.currency,
@@ -642,7 +668,8 @@ export const listBudgetTransactions = query({
       return [];
     }
 
-    const { category } = budget;
+    const category =
+      budget.type === "transfer" ? TRANSFER_CATEGORY.name : budget.category;
     if (!category) {
       return [];
     }
@@ -660,7 +687,9 @@ export const listBudgetTransactions = query({
       .order("desc");
 
     for await (const transaction of matchingTransactions) {
-      transactions.push(transaction);
+      if (matchesBudgetTransaction(budget, transaction)) {
+        transactions.push(transaction);
+      }
     }
 
     const accountIds = new Set(
@@ -948,18 +977,11 @@ async function loadBudgetPerformance(
   transactions: Doc<"transactions">[]
 ): Promise<BudgetPerformance[]> {
   const budgets = await ctx.db.query("budgets").collect();
-  const spentByCategory = new Map<string, number>();
-  for (const transaction of transactions) {
-    spentByCategory.set(
-      transaction.category,
-      (spentByCategory.get(transaction.category) ?? 0) - transaction.amount
-    );
-  }
   return budgets
     .filter(
       (budget) =>
         budget.currency === currency &&
-        Boolean(budget.category) &&
+        (Boolean(budget.category) || budget.type === "transfer") &&
         budget.status !== "paused" &&
         budget.status !== "ended"
     )
@@ -970,9 +992,11 @@ async function loadBudgetPerformance(
       id: budget._id,
       limit: budget.limit,
       name: budget.name,
-      spent: budget.category
-        ? (spentByCategory.get(budget.category) ?? 0)
-        : (budget.spent ?? 0),
+      spent: sumBudgetSpent(
+        transactions.filter((transaction) =>
+          matchesBudgetTransaction(budget, transaction)
+        )
+      ),
       symbol: budget.symbol,
     }));
 }
@@ -980,7 +1004,8 @@ async function loadBudgetPerformance(
 /**
  * Period-based spending insights for a single currency: category and tag
  * breakdowns, income/cashflow totals, a spend-over-time trend, and budget
- * performance. Transfers and balance adjustments are excluded; charges count
+ * performance. Transfers count only toward transfer budgets. In spending totals,
+ * transfers and balance adjustments are excluded; charges count
  * as spend. `previous*` totals cover the immediately preceding window.
  */
 export const getSpendingStats = query({
@@ -1495,7 +1520,10 @@ export const deleteTag = mutation({
 });
 
 export const createBudget = mutation({
+  returns: v.id("budgets"),
   args: {
+    type: v.optional(budgetType),
+    toAccountId: v.optional(v.id("accounts")),
     category: v.string(),
     color: v.string(),
     currency: v.string(),
@@ -1510,6 +1538,14 @@ export const createBudget = mutation({
     tagIds: v.optional(v.array(v.id("tags"))),
   },
   handler: async (ctx, args) => {
+    const type = args.type ?? "expense";
+    if (
+      type === "transfer" &&
+      args.toAccountId &&
+      !(await ctx.db.get("accounts", args.toAccountId))
+    ) {
+      throw new Error("Destination account not found");
+    }
     const name = args.name.trim();
     if (!name || name.length > 80) {
       throw new Error("Budget name must contain between 1 and 80 characters");
@@ -1536,8 +1572,10 @@ export const createBudget = mutation({
         : Math.max(...budgets.map((budget) => budget.order)) + 1;
 
     return await ctx.db.insert("budgets", {
-      category: args.category,
-      color: args.color,
+      type,
+      toAccountId: type === "transfer" ? args.toAccountId : undefined,
+      category: type === "transfer" ? TRANSFER_CATEGORY.name : args.category,
+      color: type === "transfer" ? TRANSFER_CATEGORY.color : args.color,
       currency: args.currency,
       limit: args.limit,
       name,
@@ -1547,7 +1585,7 @@ export const createBudget = mutation({
       period: args.period,
       periodInterval,
       status: "active",
-      symbol: args.symbol,
+      symbol: type === "transfer" ? TRANSFER_CATEGORY.symbol : args.symbol,
       tagId: tagIds[0],
       tagIds: [...new Set(tagIds)],
     });
@@ -1555,7 +1593,10 @@ export const createBudget = mutation({
 });
 
 export const updateBudget = mutation({
+  returns: v.id("budgets"),
   args: {
+    type: v.optional(budgetType),
+    toAccountId: v.optional(v.id("accounts")),
     category: v.string(),
     color: v.string(),
     currency: v.string(),
@@ -1576,6 +1617,14 @@ export const updateBudget = mutation({
       throw new Error("Budget not found");
     }
 
+    const type = args.type ?? existing.type ?? "expense";
+    if (
+      type === "transfer" &&
+      args.toAccountId &&
+      !(await ctx.db.get("accounts", args.toAccountId))
+    ) {
+      throw new Error("Destination account not found");
+    }
     const name = args.name.trim();
     if (!name || name.length > 80) {
       throw new Error("Budget name must contain between 1 and 80 characters");
@@ -1596,8 +1645,10 @@ export const updateBudget = mutation({
     }
 
     await ctx.db.patch(args.id, {
-      category: args.category,
-      color: args.color,
+      type,
+      toAccountId: type === "transfer" ? args.toAccountId : undefined,
+      category: type === "transfer" ? TRANSFER_CATEGORY.name : args.category,
+      color: type === "transfer" ? TRANSFER_CATEGORY.color : args.color,
       currency: args.currency,
       limit: args.limit,
       name,
@@ -1605,7 +1656,7 @@ export const updateBudget = mutation({
       notifyOnOverspend: args.notifyOnOverspend,
       period: args.period,
       periodInterval,
-      symbol: args.symbol,
+      symbol: type === "transfer" ? TRANSFER_CATEGORY.symbol : args.symbol,
       tagId: tagIds[0],
       tagIds: [...new Set(tagIds)],
     });

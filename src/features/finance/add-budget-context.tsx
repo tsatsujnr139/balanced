@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-import type { BudgetPeriod } from "./types";
+import type { BudgetPeriod, BudgetType } from "./types";
 
 export interface BudgetCategorySelection {
   name: string;
@@ -15,6 +15,10 @@ export interface BudgetTagSelection {
 }
 
 interface AddBudgetContextValue {
+  type: BudgetType;
+  toAccountId: string | null;
+  setType: (type: BudgetType) => void;
+  setToAccountId: (id: string | null) => void;
   amount: string;
   name: string;
   currency: string;

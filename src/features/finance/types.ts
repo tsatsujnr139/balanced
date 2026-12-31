@@ -111,6 +111,8 @@ export interface TransactionTemplate {
   tags: TransactionTag[];
 }
 
+export type BudgetType = "expense" | "transfer";
+
 export type BudgetPeriod =
   | "weekly"
   | "monthly"
@@ -121,10 +123,12 @@ export type BudgetPeriod =
 export type BudgetStatus = "active" | "paused" | "ended";
 
 export interface Budget {
+  type?: BudgetType;
+  toAccountId?: string | null;
   id: string;
   _id?: string;
   name: string;
-  /** Net budget usage in minor units: expenses minus income. */
+  /** Usage in minor units: net category expenses or outgoing transfers. */
   spent: number;
   /** Budget limit in minor units (cents). */
   limit: number;

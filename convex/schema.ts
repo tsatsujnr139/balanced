@@ -21,6 +21,8 @@ export const transactionKind = v.union(
   v.literal("charge")
 );
 
+export const budgetType = v.union(v.literal("expense"), v.literal("transfer"));
+
 export const budgetPeriod = v.union(
   v.literal("weekly"),
   v.literal("monthly"),
@@ -77,6 +79,10 @@ export default defineSchema({
   }).index("by_user", ["userId"]),
 
   budgets: defineTable({
+    /** Defaults to expense for existing budgets. */
+    type: v.optional(budgetType),
+    /** Optional destination filter for outgoing transfers. */
+    toAccountId: v.optional(v.id("accounts")),
     /** Category whose transactions count against this budget. */
     category: v.optional(v.string()),
     color: v.string(),

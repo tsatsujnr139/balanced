@@ -22,6 +22,7 @@ import {
 } from "@/features/finance/components/form-fields";
 import { CategoryLeading } from "@/features/finance/components/label-form-leads";
 import { getCurrencySymbol } from "@/features/finance/format";
+import { useFinance } from "@/features/finance/use-finance";
 import { useThemeColors } from "@/hooks/use-theme";
 
 const NON_DIGIT_PATTERN = /\D/g;
@@ -120,6 +121,9 @@ function SwitchRow({
 export default function AddBudgetScreen() {
   const colors = useThemeColors();
   const {
+    type,
+    setType,
+    toAccountId,
     amount,
     canDelete,
     category,
@@ -141,6 +145,10 @@ export default function AddBudgetScreen() {
     setPeriodInterval,
     tags,
   } = useAddBudget();
+  const { accounts } = useFinance();
+  const destinationName =
+    accounts.find((account) => account.id === toAccountId)?.name ??
+    "All destinations";
   const currencySymbol = getCurrencySymbol(currency);
   const periodUnit =
     period === "one_time" ? null : BUDGET_PERIOD_UNIT_LABEL[period];
@@ -217,28 +225,74 @@ export default function AddBudgetScreen() {
         </View>
       </FieldGroup>
 
+      <View style={{ gap: 8 }}>
+        <FieldSectionLabel>Budget type</FieldSectionLabel>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {(["expense", "transfer"] as const).map((item) => (
+            <Pressable
+              key={item}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: type === item }}
+              onPress={() => setType(item)}
+              style={{
+                flex: 1,
+                padding: 14,
+                borderRadius: 12,
+                alignItems: "center",
+                backgroundColor: type === item ? colors.primary : colors.card,
+              }}
+            >
+              <Text
+                style={{
+                  color: type === item ? "#fff" : colors.foreground,
+                  fontWeight: "600",
+                }}
+              >
+                {item === "expense" ? "Expenses" : "Transfers"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {type === "transfer" ? (
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            Counts outgoing transfers in the sending currency, once per
+            transfer. Fees are tracked as expenses.
+          </Text>
+        ) : null}
+      </View>
+
       <FieldGroup>
-        <FieldRow
-          label="Category"
-          leading={
-            <CategoryLeading
-              color={category?.color ?? "#8E8E93"}
-              symbol={category?.symbol ?? "square.grid.2x2.fill"}
-            />
-          }
-          onPress={() => router.push("/add-budget/category")}
-          valueNode={
-            category ? (
-              <Text style={{ color: colors.muted, fontSize: 17 }}>
-                {category.name}
-              </Text>
-            ) : (
-              <Text style={{ color: colors.negative, fontSize: 17 }}>
-                Required
-              </Text>
-            )
-          }
-        />
+        {type === "transfer" ? (
+          <FieldRow
+            label="To account"
+            icon="arrow.left.arrow.right"
+            iconColor="#6366F1"
+            value={destinationName}
+            onPress={() => router.push("/add-budget/destination" as never)}
+          />
+        ) : (
+          <FieldRow
+            label="Category"
+            leading={
+              <CategoryLeading
+                color={category?.color ?? "#8E8E93"}
+                symbol={category?.symbol ?? "square.grid.2x2.fill"}
+              />
+            }
+            onPress={() => router.push("/add-budget/category")}
+            valueNode={
+              category ? (
+                <Text style={{ color: colors.muted, fontSize: 17 }}>
+                  {category.name}
+                </Text>
+              ) : (
+                <Text style={{ color: colors.negative, fontSize: 17 }}>
+                  Required
+                </Text>
+              )
+            }
+          />
+        )}
         <FieldRow
           label="Period"
           icon="arrow.triangle.2.circlepath"

@@ -130,7 +130,7 @@ function BudgetOverview({
               {formatCurrency(spent, budget.currency)}
             </ThemedText>
             <ThemedText type="smallBold" color="muted">
-              Spent
+              {budget.type === "transfer" ? "Transferred" : "Spent"}
             </ThemedText>
           </View>
           <View className="flex-1 items-center">
@@ -178,7 +178,10 @@ function BudgetOverview({
               {budget.category ?? budget.name}
             </ThemedText>
             <ThemedText type="small" color="muted">
-              {periodLabel} net category usage
+              {periodLabel}{" "}
+              {budget.type === "transfer"
+                ? "outgoing transfers"
+                : "net category usage"}
             </ThemedText>
           </View>
         </View>

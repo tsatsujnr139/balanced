@@ -20,7 +20,7 @@ import {
 } from "@/features/finance/budget-constants";
 import { DEFAULT_LABEL_COLOR } from "@/features/finance/color-utils";
 import { DEFAULT_CURRENCY } from "@/features/finance/format";
-import type { BudgetPeriod } from "@/features/finance/types";
+import type { BudgetPeriod, BudgetType } from "@/features/finance/types";
 import { useFinance } from "@/features/finance/use-finance";
 import { useThemeColors } from "@/hooks/use-theme";
 import { androidHeaderOptions } from "@/lib/android-header-options";
@@ -56,13 +56,20 @@ export default function AddBudgetLayout() {
   const endBudget = useMutation(api.finance.endBudget);
   const { budgets } = useFinance();
   const editingBudget = budgets.find((budget) => budget.id === editingId);
-  const initialCategory = editingBudget?.category
-    ? {
-        color: editingBudget.color,
-        name: editingBudget.category,
-        symbol: editingBudget.symbol,
-      }
-    : null;
+  const initialCategory =
+    editingBudget?.type !== "transfer" && editingBudget?.category
+      ? {
+          color: editingBudget.color,
+          name: editingBudget.category,
+          symbol: editingBudget.symbol,
+        }
+      : null;
+  const [type, setType] = useState<BudgetType>(
+    editingBudget?.type ?? "expense"
+  );
+  const [toAccountId, setToAccountId] = useState<string | null>(
+    editingBudget?.toAccountId ?? null
+  );
   const [amount, setAmount] = useState(
     editingBudget ? formatAmountInput(editingBudget.limit) : ""
   );
@@ -103,7 +110,7 @@ export default function AddBudgetLayout() {
       Alert.alert("Missing amount", "Enter a budget amount to continue.");
       return;
     }
-    if (!category) {
+    if (type === "expense" && !category) {
       Alert.alert("Missing category", "Choose a category for this budget.");
       return;
     }
@@ -119,14 +126,21 @@ export default function AddBudgetLayout() {
       return;
     }
 
-    const trimmedName = name.trim() || category.name;
+    const trimmedName =
+      name.trim() ||
+      (type === "transfer" ? "Transfers" : (category?.name ?? "Budget"));
     const tagIds = tags.map((tag) => tag.id as Id<"tags">);
 
     setIsSubmitting(true);
     try {
       const payload = {
-        category: category.name,
-        color: category.color,
+        type,
+        toAccountId:
+          type === "transfer" && toAccountId
+            ? (toAccountId as Id<"accounts">)
+            : undefined,
+        category: category?.name ?? "Transfer",
+        color: category?.color ?? "#6366F1",
         currency,
         limit,
         name: trimmedName,
@@ -137,7 +151,7 @@ export default function AddBudgetLayout() {
           period === "one_time"
             ? DEFAULT_BUDGET_PERIOD_INTERVAL
             : parsedPeriodInterval,
-        symbol: category.symbol,
+        symbol: category?.symbol ?? "arrow.left.arrow.right",
         tagIds,
       };
       if (editingId) {
@@ -167,6 +181,8 @@ export default function AddBudgetLayout() {
     periodInterval,
     tags,
     updateBudget,
+    type,
+    toAccountId,
   ]);
 
   const toggleTag = useCallback((tag: BudgetTagSelection) => {
@@ -293,6 +309,10 @@ export default function AddBudgetLayout() {
   const budgetContext = useMemo(
     () => ({
       amount,
+      type,
+      setType,
+      toAccountId,
+      setToAccountId,
       canDelete: Boolean(editingId),
       category,
       confirmDelete,
@@ -343,6 +363,8 @@ export default function AddBudgetLayout() {
       tagColorDraft,
       tags,
       toggleTag,
+      type,
+      toAccountId,
     ]
   );
 
@@ -503,6 +525,25 @@ export default function AddBudgetLayout() {
             headerBackVisible: false,
             ...androidHeaderOptions({ headerLeft: renderBackButton }),
             title: "Period",
+          }}
+        >
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar placement="left">
+              <Stack.Toolbar.Button
+                accessibilityLabel="Back"
+                icon="chevron.left"
+                onPress={() => router.back()}
+                separateBackground
+              />
+            </Stack.Toolbar>
+          ) : null}
+        </Stack.Screen>
+        <Stack.Screen
+          name="destination"
+          options={{
+            headerBackVisible: false,
+            ...androidHeaderOptions({ headerLeft: renderBackButton }),
+            title: "Destination account",
           }}
         >
           {Platform.OS === "ios" ? (
